@@ -10,10 +10,12 @@ class ProfilePage extends StatefulWidget {
     super.key,
     required this.apiClient,
     required this.themeController,
+    this.onShowOnboarding,
   });
 
   final ApiClient apiClient;
   final ThemeController themeController;
+  final VoidCallback? onShowOnboarding;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -357,6 +359,14 @@ class _ProfilePageState extends State<ProfilePage> {
                     icon: const Icon(Icons.key_outlined),
                     label: const Text('Cambiar contraseña'),
                   ),
+                  if (widget.onShowOnboarding != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: widget.onShowOnboarding,
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                      label: const Text('Ver guía de inicio'),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: () => Supabase.instance.client.auth.signOut(),
@@ -370,7 +380,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const SizedBox(height: 16),
         Center(
           child: Text(
-            'Ñangareko • v1.0.1',
+            'Ñangareko • v1.1.0',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
