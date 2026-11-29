@@ -72,9 +72,8 @@ Toda entrada o salida de dinero queda registrada en el historial y en el flujo d
 
 ### 3.5. Categorías
 
-- Clasificación de ingresos y gastos mediante categorías y subcategorías (máximo dos niveles).
-- Las categorías son personalizables: cada usuario las crea, edita y desactiva.
-- No se crean categorías predefinidas; la app guía al usuario para crear la primera antes de registrar un ingreso o gasto.
+- Clasificación de ingresos y gastos mediante categorías personalizables: cada usuario las crea, edita y desactiva.
+- Al registrarse un usuario nuevo, se crea un conjunto inicial de categorías habituales de gastos e ingresos listas para usar (editables o desactivables libremente).
 
 ### 3.6. Resúmenes
 

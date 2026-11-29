@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/network/api_client.dart';
 import '../../core/state/ledger_refresh_notifier.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../accounts/accounts_page.dart';
 import '../categories/categories_page.dart';
+import '../onboarding/onboarding_carousel.dart';
 import '../profile/profile_page.dart';
 import '../summary/summary_page.dart';
+import '../transactions/create_transaction_dialog.dart';
 import '../transactions/transactions_page.dart';
 
 class AppShell extends StatefulWidget {
@@ -28,9 +32,44 @@ class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowOnboarding();
+    });
+  }
+
+  @override
   void dispose() {
     _refreshNotifier.dispose();
     super.dispose();
+  }
+
+  String _onboardingKey() {
+    final userId = Supabase.instance.client.auth.currentUser?.id ?? 'default';
+    return 'onboarding_seen_v1_$userId';
+  }
+
+  Future<void> _maybeShowOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    final seen = prefs.getBool(_onboardingKey()) ?? false;
+    if (!seen && mounted) {
+      await _openOnboarding(markAsSeen: true);
+    }
+  }
+
+  Future<void> _openOnboarding({required bool markAsSeen}) async {
+    final result = await OnboardingCarouselDialog.show(context);
+    if (markAsSeen) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_onboardingKey(), true);
+    }
+    if (!mounted) return;
+    if (result == OnboardingResult.createAccount) {
+      setState(() => _selectedIndex = 2);
+    } else if (result == OnboardingResult.viewCategories) {
+      setState(() => _selectedIndex = 3);
+    }
   }
 
   @override
@@ -46,10 +85,23 @@ class _AppShellState extends State<AppShell> {
       ProfilePage(
         apiClient: widget.apiClient,
         themeController: widget.themeController,
+        onShowOnboarding: () => _openOnboarding(markAsSeen: false),
       ),
     ];
 
     return Scaffold(
+      floatingActionButton: _selectedIndex == 0
+          ? FloatingActionButton(
+              tooltip: 'Registrar gasto',
+              onPressed: () => showCreateTransactionDialog(
+                context: context,
+                apiClient: widget.apiClient,
+                refreshNotifier: _refreshNotifier,
+                initialType: 'expense',
+              ),
+              child: const Icon(Icons.add_rounded),
+            )
+          : null,
       appBar: AppBar(
         titleSpacing: 16,
         title: Row(
