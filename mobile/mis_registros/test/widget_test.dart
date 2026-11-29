@@ -6,6 +6,7 @@ import 'package:mis_registros/core/utils/account_icon_resolver.dart';
 import 'package:mis_registros/core/utils/app_feedback.dart';
 import 'package:mis_registros/core/utils/category_icon_resolver.dart';
 import 'package:mis_registros/core/utils/currency_formatter.dart';
+import 'package:mis_registros/features/onboarding/onboarding_carousel.dart';
 import 'package:mis_registros/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -76,5 +77,45 @@ void main() {
     await restored.loadSavedPreferences();
     expect(restored.themeMode, ThemeMode.dark);
     expect(restored.palette, AppColorPalette.marfilTurquesa);
+  });
+
+  testWidgets('OnboardingCarouselDialog navega por los 3 slides y finaliza', (tester) async {
+    OnboardingResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await OnboardingCarouselDialog.show(context);
+                },
+                child: const Text('Abrir'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cargá tus cuentas de origen'), findsOneWidget);
+    expect(find.text('Crear ahora'), findsOneWidget);
+
+    await tester.tap(find.text('Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Organizá tus categorías'), findsOneWidget);
+    expect(find.text('Ver categorías'), findsOneWidget);
+
+    await tester.tap(find.text('Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('¡Listo!'), findsOneWidget);
+
+    await tester.tap(find.text('Finalizar'));
+    await tester.pumpAndSettle();
+    expect(result, OnboardingResult.finished);
   });
 }
