@@ -87,7 +87,7 @@ Toda entrada o salida de dinero queda registrada en el historial y en el flujo d
 
 Los resúmenes se calculan por moneda y según la zona horaria del usuario (por defecto, `America/Asuncion`). Las transferencias entre cuentas propias y los ajustes no se suman a ingresos ni gastos, para no duplicar ni inflar los totales.
 
-El detalle de las reglas se encuentra en [DATA_MODEL.md](DATA_MODEL.md).
+El detalle de las reglas se encuentra en [DATA_MODEL.md](DATA_MODEL.md). El procedimiento para publicar y actualizar producción se documenta en [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 4. Características multiusuario
 

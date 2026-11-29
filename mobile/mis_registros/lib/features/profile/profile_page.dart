@@ -367,6 +367,16 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             ),
           ),
+        const SizedBox(height: 16),
+        Center(
+          child: Text(
+            'Ñangareko • v1.0.1',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
       ],
     );
   }
