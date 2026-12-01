@@ -18,13 +18,16 @@ class ApiClient {
     http.Client? httpClient,
     String? baseUrl,
     String? Function()? accessTokenProvider,
+    Future<String?> Function()? tokenRefresher,
   })  : _httpClient = httpClient ?? http.Client(),
         _baseUrl = (baseUrl ?? AppConfig.apiBaseUrl).replaceAll(RegExp(r'/$'), ''),
-        _accessTokenProvider = accessTokenProvider ?? _defaultTokenProvider;
+        _customTokenProvider = accessTokenProvider,
+        _customTokenRefresher = tokenRefresher;
 
   final http.Client _httpClient;
   final String _baseUrl;
-  final String? Function() _accessTokenProvider;
+  final String? Function()? _customTokenProvider;
+  final Future<String?> Function()? _customTokenRefresher;
 
   // Caché ligero para catálogos casi estáticos (ej. /currencies) y deduplicación de GET en vuelo
   static const _staticCachePaths = {'/currencies'};
@@ -32,9 +35,8 @@ class ApiClient {
   final Map<String, ({dynamic data, DateTime expiresAt})> _cache = {};
   final Map<String, Future<dynamic>> _inFlightGets = {};
 
-  static String? _defaultTokenProvider() {
-    return Supabase.instance.client.auth.currentSession?.accessToken;
-  }
+  // Single-flight para evitar múltiples refreshSession() simultáneos al abrir la app
+  Future<String?>? _refreshingToken;
 
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
     final uri = _buildUri(path, query);
@@ -54,7 +56,9 @@ class ApiClient {
     }
 
     final future = () async {
-      final response = await _httpClient.get(uri, headers: _headers());
+      final response = await _sendWithAuthRetry(
+        (headers) => _httpClient.get(uri, headers: headers),
+      );
       final decoded = _handleResponse(response);
       if (isStatic) {
         _cache[cacheKey] = (data: decoded, expiresAt: DateTime.now().add(_staticCacheTtl));
@@ -72,38 +76,113 @@ class ApiClient {
 
   Future<dynamic> post(String path, {Object? body}) async {
     final uri = _buildUri(path);
-    final response = await _httpClient.post(
-      uri,
-      headers: _headers(),
-      body: body == null ? null : jsonEncode(body),
+    final encoded = body == null ? null : jsonEncode(body);
+    final response = await _sendWithAuthRetry(
+      (headers) => _httpClient.post(uri, headers: headers, body: encoded),
     );
     return _handleResponse(response);
   }
 
   Future<dynamic> put(String path, {Object? body}) async {
     final uri = _buildUri(path);
-    final response = await _httpClient.put(
-      uri,
-      headers: _headers(),
-      body: body == null ? null : jsonEncode(body),
+    final encoded = body == null ? null : jsonEncode(body);
+    final response = await _sendWithAuthRetry(
+      (headers) => _httpClient.put(uri, headers: headers, body: encoded),
     );
     return _handleResponse(response);
   }
 
   Future<dynamic> patch(String path, {Object? body}) async {
     final uri = _buildUri(path);
-    final response = await _httpClient.patch(
-      uri,
-      headers: _headers(),
-      body: body == null ? null : jsonEncode(body),
+    final encoded = body == null ? null : jsonEncode(body);
+    final response = await _sendWithAuthRetry(
+      (headers) => _httpClient.patch(uri, headers: headers, body: encoded),
     );
     return _handleResponse(response);
   }
 
   Future<dynamic> delete(String path) async {
     final uri = _buildUri(path);
-    final response = await _httpClient.delete(uri, headers: _headers());
+    final response = await _sendWithAuthRetry(
+      (headers) => _httpClient.delete(uri, headers: headers),
+    );
     return _handleResponse(response);
+  }
+
+  /// Envía la solicitud garantizando un token vigente y, si el servidor responde
+  /// 401 (por ejemplo al reanudar la app con un JWT recién expirado), refresca
+  /// la sesión una sola vez y reintenta de forma transparente.
+  Future<http.Response> _sendWithAuthRetry(
+    Future<http.Response> Function(Map<String, String> headers) send,
+  ) async {
+    final token = await _resolveAccessToken();
+    final firstResponse = await send(_buildHeaders(token));
+    if (firstResponse.statusCode != 401) {
+      return firstResponse;
+    }
+
+    final refreshedToken = await _refreshAccessToken();
+    if (refreshedToken == null || refreshedToken.isEmpty) {
+      return firstResponse;
+    }
+
+    return send(_buildHeaders(refreshedToken));
+  }
+
+  Future<String> _resolveAccessToken() async {
+    if (_customTokenProvider != null) {
+      final token = _customTokenProvider();
+      if (token == null || token.isEmpty) {
+        throw const ApiException('Sesión no autenticada.', statusCode: 401);
+      }
+      return token;
+    }
+
+    final auth = Supabase.instance.client.auth;
+    final session = auth.currentSession;
+    if (session == null) {
+      throw const ApiException('Sesión no autenticada.', statusCode: 401);
+    }
+
+    final expiresAtSec = session.expiresAt;
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final isExpiringSoon = session.isExpired || (expiresAtSec != null && expiresAtSec <= nowSec + 45);
+
+    if (isExpiringSoon) {
+      final fresh = await _refreshAccessToken();
+      if (fresh != null && fresh.isNotEmpty) {
+        return fresh;
+      }
+    }
+
+    return session.accessToken;
+  }
+
+  Future<String?> _refreshAccessToken() {
+    final pending = _refreshingToken;
+    if (pending != null) {
+      return pending;
+    }
+
+    final future = () async {
+      try {
+        if (_customTokenRefresher != null) {
+          return await _customTokenRefresher();
+        }
+        final res = await Supabase.instance.client.auth.refreshSession();
+        return res.session?.accessToken ?? Supabase.instance.client.auth.currentSession?.accessToken;
+      } catch (_) {
+        return Supabase.instance.client.auth.currentSession?.accessToken;
+      }
+    }();
+
+    _refreshingToken = future;
+    future.whenComplete(() {
+      if (identical(_refreshingToken, future)) {
+        _refreshingToken = null;
+      }
+    });
+    return future;
   }
 
   Uri _buildUri(String path, [Map<String, String>? query]) {
@@ -115,12 +194,7 @@ class ApiClient {
     return uri.replace(queryParameters: query);
   }
 
-  Map<String, String> _headers() {
-    final token = _accessTokenProvider();
-    if (token == null || token.isEmpty) {
-      throw const ApiException('Sesión no autenticada.', statusCode: 401);
-    }
-
+  Map<String, String> _buildHeaders(String token) {
     return {
       'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
