@@ -5,6 +5,7 @@ import '../../core/state/ledger_refresh_notifier.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/app_feedback.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../budgets/budgets_page.dart';
 import 'annual_breakdown_page.dart';
 
 class SummaryPage extends StatefulWidget {
@@ -56,6 +57,7 @@ class _SummaryPageState extends State<SummaryPage> {
   Map<String, dynamic>? _pygSummary;
   List<_MonthCapsulePoint> _yearBars = const [];
   List<Map<String, dynamic>> _accountFlows = const [];
+  List<Map<String, dynamic>> _budgetStatus = const [];
   String _userName = '';
 
   @override
@@ -98,10 +100,17 @@ class _SummaryPageState extends State<SummaryPage> {
         '/reports/monthly-account-flows',
         query: {'year': '$_year', 'month': '$_month'},
       );
+      final budgetsFuture = widget.apiClient
+          .get(
+            '/budgets/status',
+            query: {'year': '$_year', 'month': '$_month', 'currency_code': 'PYG'},
+          )
+          .catchError((_) => <dynamic>[]);
       final profileFuture = widget.apiClient.get('/profile');
 
       final monthResults = await Future.wait(monthFutures);
       final flowsResult = await flowsFuture;
+      final budgetsResult = await budgetsFuture;
       final profileResult = await profileFuture as Map<String, dynamic>;
 
       if (!mounted) return;
@@ -152,6 +161,9 @@ class _SummaryPageState extends State<SummaryPage> {
         _pygSummary = selectedMonthPyg;
         _yearBars = bars;
         _accountFlows = pygFlows.isNotEmpty ? pygFlows : allFlows;
+        _budgetStatus = List<Map<String, dynamic>>.from(budgetsResult as List)
+            .where((b) => b['is_active'] == true)
+            .toList();
         _userName = resolvedName;
       });
     } catch (e) {
@@ -347,6 +359,26 @@ class _SummaryPageState extends State<SummaryPage> {
                           builder: (_) => AnnualBreakdownPage(
                             apiClient: widget.apiClient,
                             initialYear: _year,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Acceso rápido a Presupuestos del mes
+                  _BudgetsQuickCard(
+                    monthLabel: _monthLabels[_month - 1],
+                    budgets: _budgetStatus,
+                    colors: colors,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => BudgetsPage(
+                            apiClient: widget.apiClient,
+                            initialYear: _year,
+                            initialMonth: _month,
+                            refreshNotifier: widget.refreshNotifier,
                           ),
                         ),
                       );
@@ -932,6 +964,67 @@ class _DetailItem extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BudgetsQuickCard extends StatelessWidget {
+  const _BudgetsQuickCard({
+    required this.monthLabel,
+    required this.budgets,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final String monthLabel;
+  final List<Map<String, dynamic>> budgets;
+  final FinancialColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final exceeded = budgets.where((b) => b['status'] == 'exceeded').length;
+    final warning = budgets.where((b) => b['status'] == 'warning').length;
+
+    final Color accent;
+    final String subtitle;
+    if (budgets.isEmpty) {
+      accent = theme.colorScheme.primary;
+      subtitle = 'Definí topes mensuales por categoría para controlar tus gastos.';
+    } else if (exceeded > 0) {
+      accent = colors.expense;
+      subtitle =
+          '$exceeded ${exceeded == 1 ? 'presupuesto excedido' : 'presupuestos excedidos'} de ${budgets.length} activos.';
+    } else if (warning > 0) {
+      accent = colors.warning;
+      subtitle =
+          '$warning ${warning == 1 ? 'cerca del límite' : 'cerca del límite'} (${budgets.length} activos).';
+    } else {
+      accent = colors.income;
+      subtitle =
+          '${budgets.length} ${budgets.length == 1 ? 'presupuesto activo' : 'presupuestos activos'} dentro del límite.';
+    }
+
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: accent.withValues(alpha: 0.12),
+          child: Icon(Icons.track_changes_rounded, color: accent, size: 22),
+        ),
+        title: Text(
+          'Presupuestos ($monthLabel)',
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
       ),
     );
   }

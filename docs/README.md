@@ -82,6 +82,7 @@ Toda entrada o salida de dinero queda registrada en el historial y en el flujo d
 - Balance mensual (ingresos − gastos netos).
 - Transferencias y ajustes, informados por separado.
 - Entradas y salidas por cuenta.
+- Presupuestos mensuales por categoría de gasto (límite mensual, gasto real, porcentaje, alertas al 80% y exceso al 100%).
 - Historial de movimientos.
 
 Los resúmenes se calculan por moneda y según la zona horaria del usuario (por defecto, `America/Asuncion`). Las transferencias entre cuentas propias y los ajustes no se suman a ingresos ni gastos, para no duplicar ni inflar los totales.
