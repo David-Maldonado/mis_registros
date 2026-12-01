@@ -380,7 +380,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const SizedBox(height: 16),
         Center(
           child: Text(
-            'Ñangareko • v1.1.0',
+            'Ñangareko • v1.2.0',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
