@@ -1,8 +1,8 @@
 # DATA_MODEL.md
 
 **Proyecto:** MisRegistros  
-**Versión:** 1.3  
-**Estado:** Diseño técnico cerrado, pendiente de implementación y pruebas  
+**Versión:** 1.4  
+**Estado:** Implementado en Supabase PostgreSQL (migraciones 01–10)  
 **Base de datos:** Supabase PostgreSQL
 
 ---
@@ -1291,13 +1291,26 @@ El modelo no se considera implementado hasta que las pruebas demuestren:
 
 ---
 
-## 16. Historial de cambios
+## 16. Extensiones implementadas (migraciones 07–10)
+
+- **Desgloses por categoría (migraciones 07 y 08):**
+  - `get_annual_category_breakdown(p_year, p_type, p_currency_code)` y `get_monthly_category_breakdown(p_year, p_month, p_type, p_currency_code)`: funciones `SECURITY INVOKER` que respetan RLS y zona horaria del perfil para alimentar gráficos de torta anuales y mensuales.
+- **Categorías iniciales al registrarse (migración 09):**
+  - `handle_new_user()` invoca `_seed_default_categories_for_user(NEW.id)` para poblar un conjunto inicial editable de categorías de gasto e ingreso.
+- **Presupuestos mensuales (`public.budgets`, migración 10):**
+  - Tabla `budgets` (`id`, `user_id`, `category_id`, `currency_id`, `monthly_limit > 0`, `is_active`, `created_at`, `updated_at`) con unicidad `(user_id, category_id, currency_id)`, trigger de validación de pertenencia y tipo `expense`, `FORCE ROW LEVEL SECURITY` y políticas RLS estrictas por `user_id = auth.uid()`.
+  - Función `get_monthly_budget_status(p_year, p_month, p_currency_code)` (`SECURITY INVOKER`): compara cada presupuesto contra los gastos netos del mes (`expense - refund`, `status = 'posted'`) y retorna `spent_amount`, `remaining_amount`, `percentage` y `status` (`ok`, `warning` ≥ 80%, `exceeded` ≥ 100%).
+
+---
+
+## 17. Historial de cambios
 
 | Versión | Cambios |
 |---|---|
 | 1.2 | Diseño técnico cerrado. |
 | 1.3 | `user_id` referencia `profiles(id)`; FK financieras con `NO ACTION`; purga simplificada; saldo no negativo en cuentas líquidas; límite de crédito informativo; zona horaria del perfil; reglas de resúmenes (transferencias y ajustes por separado); edición mediante reemplazo atómico; idempotencia con `client_request_id`; vistas y funciones de lectura; pruebas con pgTAP; sin categorías predefinidas. |
+| 1.4 | Se incorporan migraciones 07–10: desgloses anual y mensual por categoría, categorías iniciales al registrarse y tabla `budgets` con RLS + `get_monthly_budget_status`. |
 
 ---
 
-**Fin del documento — DATA_MODEL.md v1.3**
+**Fin del documento — DATA_MODEL.md v1.4**
