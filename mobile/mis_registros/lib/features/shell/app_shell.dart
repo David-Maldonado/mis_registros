@@ -29,11 +29,23 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   final _refreshNotifier = LedgerRefreshNotifier();
+  late final List<Widget> _pages;
   int _selectedIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    _pages = [
+      SummaryPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
+      TransactionsPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
+      AccountsPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
+      CategoriesPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
+      ProfilePage(
+        apiClient: widget.apiClient,
+        themeController: widget.themeController,
+        onShowOnboarding: () => _openOnboarding(markAsSeen: false),
+      ),
+    ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowOnboarding();
     });
@@ -76,18 +88,6 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 840;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final pages = [
-      SummaryPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
-      TransactionsPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
-      AccountsPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
-      CategoriesPage(apiClient: widget.apiClient, refreshNotifier: _refreshNotifier),
-      ProfilePage(
-        apiClient: widget.apiClient,
-        themeController: widget.themeController,
-        onShowOnboarding: () => _openOnboarding(markAsSeen: false),
-      ),
-    ];
 
     return Scaffold(
       floatingActionButton: _selectedIndex == 0
@@ -205,7 +205,10 @@ class _AppShellState extends State<AppShell> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1100),
-                child: pages[_selectedIndex],
+                child: IndexedStack(
+                  index: _selectedIndex,
+                  children: _pages,
+                ),
               ),
             ),
           ),
