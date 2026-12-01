@@ -1,8 +1,8 @@
 # DATA_MODEL.md
 
 **Proyecto:** MisRegistros  
-**Versión:** 1.4  
-**Estado:** Implementado en Supabase PostgreSQL (migraciones 01–10)  
+**Versión:** 1.5  
+**Estado:** Implementado en Supabase PostgreSQL (migraciones 01–11)  
 **Base de datos:** Supabase PostgreSQL
 
 ---
@@ -1291,7 +1291,7 @@ El modelo no se considera implementado hasta que las pruebas demuestren:
 
 ---
 
-## 16. Extensiones implementadas (migraciones 07–10)
+## 16. Extensiones implementadas (migraciones 07–11)
 
 - **Desgloses por categoría (migraciones 07 y 08):**
   - `get_annual_category_breakdown(p_year, p_type, p_currency_code)` y `get_monthly_category_breakdown(p_year, p_month, p_type, p_currency_code)`: funciones `SECURITY INVOKER` que respetan RLS y zona horaria del perfil para alimentar gráficos de torta anuales y mensuales.
@@ -1300,6 +1300,9 @@ El modelo no se considera implementado hasta que las pruebas demuestren:
 - **Presupuestos mensuales (`public.budgets`, migración 10):**
   - Tabla `budgets` (`id`, `user_id`, `category_id`, `currency_id`, `monthly_limit > 0`, `is_active`, `created_at`, `updated_at`) con unicidad `(user_id, category_id, currency_id)`, trigger de validación de pertenencia y tipo `expense`, `FORCE ROW LEVEL SECURITY` y políticas RLS estrictas por `user_id = auth.uid()`.
   - Función `get_monthly_budget_status(p_year, p_month, p_currency_code)` (`SECURITY INVOKER`): compara cada presupuesto contra los gastos netos del mes (`expense - refund`, `status = 'posted'`) y retorna `spent_amount`, `remaining_amount`, `percentage` y `status` (`ok`, `warning` ≥ 80%, `exceeded` ≥ 100%).
+- **Resumen anual consolidado y Deudas (`public.debts`, `public.debt_payments`, migración 11):**
+  - `get_annual_monthly_summary(p_year, p_currency_code)` (`SECURITY INVOKER`): devuelve los 12 meses de un año en una sola consulta SQL (reemplazando 12 llamadas HTTP separadas).
+  - Tablas `debts` y `debt_payments` con `FORCE ROW LEVEL SECURITY`, políticas estrictas por `user_id = auth.uid()`, trigger de validación y sincronización automática de estado (`active` ↔ `paid` según los pagos efectivos cuya transacción no esté anulada), y función `get_debts_overview(p_currency_code)` para lectura consolidada.
 
 ---
 
@@ -1310,7 +1313,8 @@ El modelo no se considera implementado hasta que las pruebas demuestren:
 | 1.2 | Diseño técnico cerrado. |
 | 1.3 | `user_id` referencia `profiles(id)`; FK financieras con `NO ACTION`; purga simplificada; saldo no negativo en cuentas líquidas; límite de crédito informativo; zona horaria del perfil; reglas de resúmenes (transferencias y ajustes por separado); edición mediante reemplazo atómico; idempotencia con `client_request_id`; vistas y funciones de lectura; pruebas con pgTAP; sin categorías predefinidas. |
 | 1.4 | Se incorporan migraciones 07–10: desgloses anual y mensual por categoría, categorías iniciales al registrarse y tabla `budgets` con RLS + `get_monthly_budget_status`. |
+| 1.5 | Se incorpora migración 11: `get_annual_monthly_summary` (12 meses en 1 query) y tablas `debts` + `debt_payments` con RLS + `get_debts_overview`. |
 
 ---
 
-**Fin del documento — DATA_MODEL.md v1.4**
+**Fin del documento — DATA_MODEL.md v1.5**

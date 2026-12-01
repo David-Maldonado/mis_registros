@@ -1,6 +1,18 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
+export class AnnualSummaryQueryDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1970)
+  @Max(2100)
+  year!: number;
+
+  @IsOptional()
+  @IsString()
+  currency_code?: string;
+}
+
 export class MonthlyReportQueryDto {
   @Type(() => Number)
   @IsInt()
