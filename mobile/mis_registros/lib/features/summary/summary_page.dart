@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/app_feedback.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../budgets/budgets_page.dart';
+import '../debts/debts_page.dart';
 import 'annual_breakdown_page.dart';
 
 class SummaryPage extends StatefulWidget {
@@ -55,9 +56,12 @@ class _SummaryPageState extends State<SummaryPage> {
   String? _error;
 
   Map<String, dynamic>? _pygSummary;
+  Map<int, Map<String, dynamic>> _annualSummariesByMonth = const {};
+  int? _loadedAnnualYear;
   List<_MonthCapsulePoint> _yearBars = const [];
   List<Map<String, dynamic>> _accountFlows = const [];
   List<Map<String, dynamic>> _budgetStatus = const [];
+  List<Map<String, dynamic>> _activeDebts = const [];
   String _userName = '';
 
   @override
@@ -77,24 +81,26 @@ class _SummaryPageState extends State<SummaryPage> {
   }
 
   void _onExternalChange() {
-    if (mounted) _loadData();
+    if (mounted) _loadData(forceAnnualReload: true);
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool forceAnnualReload = false}) async {
     setState(() {
-      _loading = true;
+      _loading = _yearBars.isEmpty || forceAnnualReload;
       _error = null;
     });
 
     try {
-      // Cargar los 12 meses del año seleccionado para la gráfica anual + flujos del mes activo
-      final monthFutures = List.generate(
-        12,
-        (index) => widget.apiClient.get(
-          '/reports/monthly-summary',
-          query: {'year': '$_year', 'month': '${index + 1}'},
-        ),
-      );
+      final needAnnual = forceAnnualReload || _loadedAnnualYear != _year || _annualSummariesByMonth.isEmpty;
+      final needProfile = _userName.isEmpty;
+
+      // 1 sola llamada anual (en lugar de 12) + flujos del mes + presupuestos + deudas
+      final annualFuture = needAnnual
+          ? widget.apiClient.get(
+              '/reports/annual-summary',
+              query: {'year': '$_year', 'currency_code': 'PYG'},
+            )
+          : Future<dynamic>.value(null);
 
       final flowsFuture = widget.apiClient.get(
         '/reports/monthly-account-flows',
@@ -106,63 +112,67 @@ class _SummaryPageState extends State<SummaryPage> {
             query: {'year': '$_year', 'month': '$_month', 'currency_code': 'PYG'},
           )
           .catchError((_) => <dynamic>[]);
-      final profileFuture = widget.apiClient.get('/profile');
+      final debtsFuture = widget.apiClient
+          .get('/debts', query: {'currency_code': 'PYG'})
+          .catchError((_) => <dynamic>[]);
+      final profileFuture = needProfile
+          ? widget.apiClient.get('/profile')
+          : Future<dynamic>.value(null);
 
-      final monthResults = await Future.wait(monthFutures);
-      final flowsResult = await flowsFuture;
-      final budgetsResult = await budgetsFuture;
-      final profileResult = await profileFuture as Map<String, dynamic>;
+      final results = await Future.wait([
+        annualFuture,
+        flowsFuture,
+        budgetsFuture,
+        debtsFuture,
+        profileFuture,
+      ]);
 
       if (!mounted) return;
 
-      final emailFallback =
-          Supabase.instance.client.auth.currentUser?.email?.split('@').first ??
-          'Usuario';
-      final displayName = (profileResult['display_name'] as String?)?.trim();
-      final resolvedName = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : emailFallback;
-
-      final bars = <_MonthCapsulePoint>[];
-      Map<String, dynamic>? selectedMonthPyg;
-
-      for (var i = 0; i < 12; i++) {
-        final list = List<Map<String, dynamic>>.from(monthResults[i] as List);
-        final pygRow = list.cast<Map<String, dynamic>?>().firstWhere(
-          (row) => row?['currency_code'] == 'PYG',
-          orElse: () => list.isNotEmpty ? list.first : null,
-        );
-
-        final incomeVal =
-            double.tryParse((pygRow?['income_total'] ?? '0').toString()) ?? 0;
-        final expenseVal =
-            double.tryParse((pygRow?['net_expense_total'] ?? '0').toString()) ??
-            0;
-
-        bars.add(
-          _MonthCapsulePoint(
-            month: i + 1,
-            income: incomeVal,
-            expense: expenseVal,
-          ),
-        );
-
-        if (i + 1 == _month) {
-          selectedMonthPyg = pygRow;
-        }
+      var resolvedName = _userName;
+      if (results[4] != null) {
+        final profileResult = results[4] as Map<String, dynamic>;
+        final emailFallback =
+            Supabase.instance.client.auth.currentUser?.email?.split('@').first ?? 'Usuario';
+        final displayName = (profileResult['display_name'] as String?)?.trim();
+        resolvedName = (displayName != null && displayName.isNotEmpty)
+            ? displayName
+            : emailFallback;
       }
 
-      final allFlows = List<Map<String, dynamic>>.from(flowsResult as List);
-      final pygFlows = allFlows
-          .where((f) => f['currency_code'] == 'PYG')
-          .toList();
+      var annualMap = _annualSummariesByMonth;
+      var bars = _yearBars;
+      if (needAnnual && results[0] != null) {
+        final annualRows = List<Map<String, dynamic>>.from(results[0] as List);
+        annualMap = {
+          for (final row in annualRows)
+            (row['month'] as num).toInt(): row,
+        };
+        bars = List.generate(12, (i) {
+          final m = i + 1;
+          final row = annualMap[m];
+          return _MonthCapsulePoint(
+            month: m,
+            income: double.tryParse((row?['income_total'] ?? '0').toString()) ?? 0,
+            expense: double.tryParse((row?['net_expense_total'] ?? '0').toString()) ?? 0,
+          );
+        });
+      }
+
+      final allFlows = List<Map<String, dynamic>>.from(results[1] as List);
+      final pygFlows = allFlows.where((f) => f['currency_code'] == 'PYG').toList();
 
       setState(() {
-        _pygSummary = selectedMonthPyg;
+        _annualSummariesByMonth = annualMap;
+        _loadedAnnualYear = _year;
+        _pygSummary = annualMap[_month];
         _yearBars = bars;
         _accountFlows = pygFlows.isNotEmpty ? pygFlows : allFlows;
-        _budgetStatus = List<Map<String, dynamic>>.from(budgetsResult as List)
+        _budgetStatus = List<Map<String, dynamic>>.from(results[2] as List)
             .where((b) => b['is_active'] == true)
+            .toList();
+        _activeDebts = List<Map<String, dynamic>>.from(results[3] as List)
+            .where((d) => d['status'] == 'active')
             .toList();
         _userName = resolvedName;
       });
@@ -229,7 +239,7 @@ class _SummaryPageState extends State<SummaryPage> {
     final expenseBarColor = colors.expense;
 
     return RefreshIndicator(
-      onRefresh: _loadData,
+      onRefresh: () => _loadData(forceAnnualReload: true),
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -366,7 +376,7 @@ class _SummaryPageState extends State<SummaryPage> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Acceso rápido a Presupuestos del mes
+                  // Acceso rápido a Presupuestos del mes y Deudas
                   _BudgetsQuickCard(
                     monthLabel: _monthLabels[_month - 1],
                     budgets: _budgetStatus,
@@ -378,6 +388,22 @@ class _SummaryPageState extends State<SummaryPage> {
                             apiClient: widget.apiClient,
                             initialYear: _year,
                             initialMonth: _month,
+                            refreshNotifier: widget.refreshNotifier,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  _DebtsQuickCard(
+                    activeDebts: _activeDebts,
+                    colors: colors,
+                    formatPyg: _fmtPyg,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DebtsPage(
+                            apiClient: widget.apiClient,
                             refreshNotifier: widget.refreshNotifier,
                           ),
                         ),
@@ -1017,6 +1043,55 @@ class _BudgetsQuickCard extends StatelessWidget {
         ),
         title: Text(
           'Presupuestos ($monthLabel)',
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+      ),
+    );
+  }
+}
+
+class _DebtsQuickCard extends StatelessWidget {
+  const _DebtsQuickCard({
+    required this.activeDebts,
+    required this.colors,
+    required this.formatPyg,
+    required this.onTap,
+  });
+
+  final List<Map<String, dynamic>> activeDebts;
+  final FinancialColors colors;
+  final String Function(Object?) formatPyg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    var totalPending = 0.0;
+    for (final d in activeDebts) {
+      totalPending += double.tryParse((d['remaining_amount'] ?? '0').toString()) ?? 0;
+    }
+
+    final accent = activeDebts.isEmpty ? theme.colorScheme.primary : colors.expense;
+    final subtitle = activeDebts.isEmpty
+        ? 'Registrá préstamos o cuotas y marcá cada pago.'
+        : '${activeDebts.length} ${activeDebts.length == 1 ? 'deuda activa' : 'deudas activas'} • Falta ${formatPyg(totalPending)}';
+
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: accent.withValues(alpha: 0.12),
+          child: Icon(Icons.request_quote_rounded, color: accent, size: 22),
+        ),
+        title: Text(
+          'Deudas y pagos',
           style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(

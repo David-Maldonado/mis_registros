@@ -6,6 +6,7 @@ import { throwIfSupabaseError } from '../common/supabase-error.util';
 import { SupabaseService } from '../supabase/supabase.service';
 import {
   AnnualCategoryBreakdownQueryDto,
+  AnnualSummaryQueryDto,
   MonthlyCategoryBreakdownQueryDto,
   MonthlyReportQueryDto,
 } from './dto/monthly-report.dto';
@@ -14,6 +15,21 @@ import {
 @UseGuards(SupabaseAuthGuard)
 export class ReportsController {
   constructor(private readonly supabaseService: SupabaseService) {}
+
+  @Get('annual-summary')
+  async getAnnualSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: AnnualSummaryQueryDto,
+  ) {
+    const client = this.supabaseService.getUserClient(user.accessToken);
+    const { data, error } = await client.rpc('get_annual_monthly_summary', {
+      p_year: query.year,
+      p_currency_code: query.currency_code ?? 'PYG',
+    });
+
+    throwIfSupabaseError(error);
+    return data ?? [];
+  }
 
   @Get('monthly-summary')
   async getMonthlySummary(

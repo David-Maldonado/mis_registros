@@ -26,14 +26,48 @@ class ApiClient {
   final String _baseUrl;
   final String? Function() _accessTokenProvider;
 
+  // Caché ligero para catálogos casi estáticos (ej. /currencies) y deduplicación de GET en vuelo
+  static const _staticCachePaths = {'/currencies'};
+  static const _staticCacheTtl = Duration(minutes: 10);
+  final Map<String, ({dynamic data, DateTime expiresAt})> _cache = {};
+  final Map<String, Future<dynamic>> _inFlightGets = {};
+
   static String? _defaultTokenProvider() {
     return Supabase.instance.client.auth.currentSession?.accessToken;
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
     final uri = _buildUri(path, query);
-    final response = await _httpClient.get(uri, headers: _headers());
-    return _handleResponse(response);
+    final cacheKey = uri.toString();
+    final isStatic = _staticCachePaths.contains(path) && (query == null || query.isEmpty);
+
+    if (isStatic) {
+      final cached = _cache[cacheKey];
+      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+        return cached.data;
+      }
+    }
+
+    final existing = _inFlightGets[cacheKey];
+    if (existing != null) {
+      return existing;
+    }
+
+    final future = () async {
+      final response = await _httpClient.get(uri, headers: _headers());
+      final decoded = _handleResponse(response);
+      if (isStatic) {
+        _cache[cacheKey] = (data: decoded, expiresAt: DateTime.now().add(_staticCacheTtl));
+      }
+      return decoded;
+    }();
+
+    _inFlightGets[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightGets.remove(cacheKey);
+    }
   }
 
   Future<dynamic> post(String path, {Object? body}) async {
