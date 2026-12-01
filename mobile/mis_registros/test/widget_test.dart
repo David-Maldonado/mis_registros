@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mis_registros/core/network/api_client.dart';
 import 'package:mis_registros/core/theme/app_theme.dart';
 import 'package:mis_registros/core/theme/theme_controller.dart';
 import 'package:mis_registros/core/utils/account_icon_resolver.dart';
@@ -117,5 +120,38 @@ void main() {
     await tester.tap(find.text('Finalizar'));
     await tester.pumpAndSettle();
     expect(result, OnboardingResult.finished);
+  });
+
+  test('ApiClient refresca el token y reintenta automáticamente ante 401', () async {
+    var currentToken = 'expired-token';
+    var refreshCalls = 0;
+    var requestCalls = 0;
+
+    final mockHttp = MockClient((request) async {
+      requestCalls++;
+      if (request.headers['Authorization'] == 'Bearer expired-token') {
+        return http.Response('{"message":"Token de autenticación inválido o expirado."}', 401);
+      }
+      if (request.headers['Authorization'] == 'Bearer fresh-token') {
+        return http.Response('{"ok":true}', 200);
+      }
+      return http.Response('{"message":"Unexpected"}', 500);
+    });
+
+    final client = ApiClient(
+      httpClient: mockHttp,
+      baseUrl: 'https://api.example.com',
+      accessTokenProvider: () => currentToken,
+      tokenRefresher: () async {
+        refreshCalls++;
+        currentToken = 'fresh-token';
+        return currentToken;
+      },
+    );
+
+    final res = await client.get('/profile') as Map<String, dynamic>;
+    expect(res['ok'], true);
+    expect(refreshCalls, 1);
+    expect(requestCalls, 2);
   });
 }
