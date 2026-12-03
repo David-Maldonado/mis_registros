@@ -2,7 +2,7 @@
 
 **Proyecto:** MisRegistros  
 **Versión:** 1.5  
-**Estado:** Implementado en Supabase PostgreSQL (migraciones 01–11)  
+**Estado:** Implementado en Supabase PostgreSQL (migraciones 01–12)  
 **Base de datos:** Supabase PostgreSQL
 
 ---
@@ -1303,6 +1303,8 @@ El modelo no se considera implementado hasta que las pruebas demuestren:
 - **Resumen anual consolidado y Deudas (`public.debts`, `public.debt_payments`, migración 11):**
   - `get_annual_monthly_summary(p_year, p_currency_code)` (`SECURITY INVOKER`): devuelve los 12 meses de un año en una sola consulta SQL (reemplazando 12 llamadas HTTP separadas).
   - Tablas `debts` y `debt_payments` con `FORCE ROW LEVEL SECURITY`, políticas estrictas por `user_id = auth.uid()`, trigger de validación y sincronización automática de estado (`active` ↔ `paid` según los pagos efectivos cuya transacción no esté anulada), y función `get_debts_overview(p_currency_code)` para lectura consolidada.
+- **Purga completa de usuarios (migración 12):**
+  - `trg_profiles_purge_user_data()` actualizado para purgar también `debt_payments`, `debts` y `budgets` antes de `account_movements`, `transactions`, `accounts` y `categories` al eliminar un usuario en `auth.users`.
 
 ---
 
